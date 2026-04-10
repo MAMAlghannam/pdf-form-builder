@@ -1,0 +1,8 @@
+services:
+  pdf-form-builder:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src/uploads:/app/uploads
+    restart: always

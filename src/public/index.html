@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>PDF Form Builder</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+body { font-family: Arial; }
+
+#container {
+  position: relative;
+  display: inline-block;
+}
+
+canvas {
+  border: 1px solid #ccc;
+}
+
+.box {
+  position: absolute;
+  cursor: move;
+  box-sizing: border-box;
+  user-select: none;
+}
+
+.selected {
+  outline: 2px dashed blue;
+}
+
+/* resize handles */
+.handle {
+  width: 8px;
+  height: 8px;
+  background: blue;
+  position: absolute;
+  z-index: 10;
+}
+
+.handle.nw { top: -4px; left: -4px; cursor: nwse-resize; }
+.handle.ne { top: -4px; right: -4px; cursor: nesw-resize; }
+.handle.sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.handle.se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+
+.label {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  right: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  background: rgba(255,255,255,0.6);
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+</style>
+</head>
+
+<body>
+
+<h2>PDF Form Builder</h2>
+
+<input type="file" id="fileInput" accept=".pdf"/>
+<br><br>
+
+<span class="delete-msg"><small>Press "Del" keyboard btn to delete selected field</small></span>
+<br><br>
+
+<button onclick="setFieldType('text')">Text Field</button>
+<button onclick="setFieldType('image')">Image Field</button>
+<button onclick="upload()">Generate PDF</button>
+<button onclick="findFields()">Find Fields</button>
+
+<br><br>
+
+<div id="container">
+  <canvas id="pdfCanvas"></canvas>
+</div>
+
+<script>
+let pdfDoc = null;
+let scale = 1.5;
+let canvas = document.getElementById('pdfCanvas');
+let ctx = canvas.getContext('2d');
+
+let startX, startY, isDrawing = false;
+let selectionDiv = null;
+let fields = [];
+let fieldType = 'text';
+let selectedBox = null;
+
+window.selectedFile = null;
+
+function setFieldType(type) {
+  fieldType = type;
+}
+
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  window.selectedFile = file;
+
+  const buffer = await file.arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
+
+  renderPage(1);
+});
+
+async function renderPage(pageNum) {
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({ scale });
+
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+
+  await page.render({ canvasContext: ctx, viewport }).promise;
+}
+
+function getBoxBorderByType(type) {
+  console.log(type)
+  return type === 'text' ? '2px solid red' : '2px solid green';
+}
+
+function createBox(type, name, position) {
+  let newBox = document.createElement('div');
+  newBox.className = 'box';
+  newBox.style.border = '2px dashed blue';
+  newBox.style.left = position.x + 'px';
+  newBox.style.top = position.y + 'px';
+  newBox.style.width = position.width + 'px';
+  newBox.style.height = position.height + 'px';
+  newBox.style.border = getBoxBorderByType(type);
+
+  const label = createLabel(name, type)
+  newBox.appendChild(label)
+
+  return newBox;
+}
+
+function createLabel(name, fieldType) {
+  const label = document.createElement('div');
+  label.className = 'label';
+  label.innerText = name;
+  label.style.color = fieldType === 'text' ? 'red' : 'green';
+
+  return label;
+}
+
+/* -------------------- DRAW START -------------------- */
+canvas.addEventListener('mousedown', (e) => {
+  if (e.target.classList.contains('box') || e.target.classList.contains('handle')) return;
+
+  startX = e.offsetX;
+  startY = e.offsetY;
+  isDrawing = true;
+
+  selectionDiv = document.createElement('div');
+  selectionDiv.className = 'box';
+  selectionDiv.style.border = '2px dashed blue';
+  selectionDiv.style.left = startX + 'px';
+  selectionDiv.style.top = startY + 'px';
+  selectionDiv.style.width = '0px';
+  selectionDiv.style.height = '0px';
+
+  document.getElementById('container').appendChild(selectionDiv);
+});
+
+/* -------------------- DRAW MOVE -------------------- */
+document.addEventListener('mousemove', (e) => {
+  if (!isDrawing || !selectionDiv) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  const left = Math.min(startX, x);
+  const top = Math.min(startY, y);
+  const width = Math.abs(x - startX);
+  const height = Math.abs(y - startY);
+
+  selectionDiv.style.left = left + 'px';
+  selectionDiv.style.top = top + 'px';
+  selectionDiv.style.width = width + 'px';
+  selectionDiv.style.height = height + 'px';
+});
+
+/* -------------------- DRAW END -------------------- */
+document.addEventListener('mouseup', (e) => {
+  if (!isDrawing || !selectionDiv) return;
+
+  isDrawing = false;
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  const left = Math.min(startX, x);
+  const top = Math.min(startY, y);
+  const width = Math.abs(x - startX);
+  const height = Math.abs(y - startY);
+
+  const name = prompt("Enter field name:");
+  if (!name) {
+    selectionDiv.remove();
+    selectionDiv = null;
+    return;
+  }
+
+  const field = {
+    name,
+    type: fieldType,
+    ...canvasToPdf({x: left, y: top, width, height}),
+    page: 1
+  };
+
+  fields.push(field);
+
+  // style based on type
+  selectionDiv.style.border = getBoxBorderByType(fieldType);
+  
+  const label = createLabel(name, fieldType)
+  selectionDiv.appendChild(label);
+
+  makeInteractive(selectionDiv, field);
+
+  selectionDiv = null;
+});
+
+function makeInteractive(div, field) {
+
+  // select
+  div.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.querySelectorAll('.box').forEach(b => b.classList.remove('selected'));
+    div.classList.add('selected');
+    selectedBox = { div, field };
+  });
+
+  // drag
+  div.addEventListener('mousedown', (e) => {
+    if (e.target.classList.contains('handle')) return;
+
+    e.stopPropagation();
+
+    let offsetX = e.offsetX;
+    let offsetY = e.offsetY;
+
+    function move(e2) {
+      const rect = canvas.getBoundingClientRect();
+      const x = e2.clientX - rect.left - offsetX;
+      const y = e2.clientY - rect.top - offsetY;
+
+      div.style.left = x + 'px';
+      div.style.top = y + 'px';
+    }
+
+    function up() {
+      updateFieldFromDiv(div, field);
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    }
+
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+
+  // resize handles
+  ['nw','ne','sw','se'].forEach(pos => {
+    const h = document.createElement('div');
+    h.className = 'handle ' + pos;
+    div.appendChild(h);
+
+    h.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+
+      const startW = div.offsetWidth;
+      const startH = div.offsetHeight;
+      const startL = div.offsetLeft;
+      const startT = div.offsetTop;
+
+      function resize(e2) {
+        let dx = e2.clientX - startX;
+        let dy = e2.clientY - startY;
+
+        let w = startW, h = startH, l = startL, t = startT;
+
+        if (pos.includes('e')) w += dx;
+        if (pos.includes('s')) h += dy;
+        if (pos.includes('w')) { w -= dx; l += dx; }
+        if (pos.includes('n')) { h -= dy; t += dy; }
+
+        if (w > 5) div.style.width = w + 'px';
+        if (h > 5) div.style.height = h + 'px';
+
+        div.style.left = l + 'px';
+        div.style.top = t + 'px';
+      }
+
+      function stop() {
+        updateFieldFromDiv(div, field);
+        document.removeEventListener('mousemove', resize);
+        document.removeEventListener('mouseup', stop);
+      }
+
+      document.addEventListener('mousemove', resize);
+      document.addEventListener('mouseup', stop);
+    });
+  });
+}
+
+function updateFieldFromDiv(div, field) {
+  const left = parseFloat(div.style.left);
+  const top = parseFloat(div.style.top);
+  const width = parseFloat(div.style.width);
+  const height = parseFloat(div.style.height);
+
+  field.x = left / scale;
+  field.y = (canvas.height - top - height) / scale;
+  field.width = width / scale;
+  field.height = height / scale;
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!selectedBox) return;
+
+  if (e.key === 'Delete') {
+    const { div, field } = selectedBox;
+
+    div.remove();
+
+    const index = fields.indexOf(field);
+    if (index !== -1) fields.splice(index, 1);
+
+    selectedBox = null;
+    return;
+  }
+
+  const step = e.shiftKey ? 10 : 2;
+  let left = parseFloat(selectedBox.div.style.left);
+  let top = parseFloat(selectedBox.div.style.top);
+
+  switch (e.key) {
+    case 'ArrowUp': top -= step; break;
+    case 'ArrowDown': top += step; break;
+    case 'ArrowLeft': left -= step; break;
+    case 'ArrowRight': left += step; break;
+    default: return;
+  }
+
+  e.preventDefault();
+
+  selectedBox.div.style.left = left + 'px';
+  selectedBox.div.style.top = top + 'px';
+
+  updateFieldFromDiv(selectedBox.div, selectedBox.field);
+});
+
+async function upload() {
+  if (!window.selectedFile) {
+    alert("Select a PDF first!");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('pdf', window.selectedFile);
+  formData.append('fields', JSON.stringify(fields));
+
+  const res = await fetch('/process', {
+    method: 'POST',
+    body: formData
+  });
+
+  const blob = await res.blob();
+  window.open(URL.createObjectURL(blob));
+}
+
+async function findFields() {
+  if (!window.selectedFile) {
+    alert("Select a PDF first!");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('pdf', window.selectedFile);
+
+  const res = await fetch('/find-fields', {
+    method: 'POST',
+    body: formData
+  });
+
+  const resBody = await res.json()
+
+  resBody.forEach(f => {
+
+    const boxPosition = pdfToCanvas({x: f.x, y: f.y, width: f.width, height: f.height}) 
+
+    const newBox = createBox(f.type, f.name, boxPosition)
+    document.getElementById('container').appendChild(newBox);
+
+    const field = {
+      ...f,
+      page: 1
+    };
+    
+    makeInteractive(newBox, field)
+  
+    fields.push(field);
+  })
+
+}
+
+function pdfToCanvas({ x, y, width, height }) {
+
+  const canvasHeightByScale = canvas.height / scale;
+
+  return {
+    x: x * scale,
+    y: (canvasHeightByScale - y - height) * scale,
+    width: width * scale,
+    height: height * scale
+  };
+}
+
+function canvasToPdf({ x, y, width, height }) {
+  return {
+    x: x / scale,
+    y: (canvas.height - y - height) / scale,
+    width: width / scale,
+    height: height / scale
+  };
+}
+
+
+</script>
+
+</body>
+</html>
