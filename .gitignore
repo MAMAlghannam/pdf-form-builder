@@ -25,3 +25,6 @@ out/
 
 coverage/
 .nyc_output
+
+/uploads
+*/uploads
