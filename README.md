@@ -1,3 +1,5 @@
+
+
 # Pdf Form Builder
 
 ### Simple small web-based tool can add the "AcroForms" fields which will make the pdf file interactive, it's needed for cases when having a form PDF file and wanted to fill these form programatically using iText in java, pdf-lib in NodeJS, etc...
@@ -33,4 +35,4 @@ should be available at http://localhost:3000
 
 
 ### Demo
-<video controls src="https://github.com/MAMAlghannam/pdf-form-builder/raw/refs/heads/main/pdf-form-builder-demo.mp4" title="Demo"></video>
+https://github.com/MAMAlghannam/pdf-form-builder/raw/refs/heads/main/pdf-form-builder-demo.mp4
